@@ -1,6 +1,7 @@
 package com.santosupay.controlador;
 
 import com.santosupay.modelo.EstadoCocina;
+import com.santosupay.modelo.EstadoPago;
 import com.santosupay.modelo.Pedido;
 import com.santosupay.repositorio.PedidoRepositorio;
 import org.springframework.data.domain.Page;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -60,7 +62,38 @@ public class PedidoControlador {
         if (pedido.getEstadoCocina() == null) {
             pedido.setEstadoCocina(EstadoCocina.PENDIENTE);
         }
+        if (pedido.getEstadoPago() == null) {
+            pedido.setEstadoPago(EstadoPago.PENDIENTE);
+        }
         return pedidoRepositorio.save(pedido);
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<Pedido> actualizarPedido(
+            @PathVariable Long id,
+            @RequestBody Pedido datosActualizados
+    ) {
+        return pedidoRepositorio.findById(id)
+                .map(pedido -> {
+                    pedido.setPlatoNombre(datosActualizados.getPlatoNombre());
+                    pedido.setPrecioUnitario(datosActualizados.getPrecioUnitario());
+                    pedido.setCantidad(datosActualizados.getCantidad());
+                    pedido.setMesa(datosActualizados.getMesa());
+                    pedido.setCliente(datosActualizados.getCliente());
+                    pedido.setCategoriaPago(datosActualizados.getCategoriaPago());
+                    pedido.setMedioPago(datosActualizados.getMedioPago());
+                    pedido.setTotal(datosActualizados.getTotal());
+
+                    if (datosActualizados.getEstadoCocina() != null) {
+                        pedido.setEstadoCocina(datosActualizados.getEstadoCocina());
+                    }
+                    if (datosActualizados.getEstadoPago() != null) {
+                        pedido.setEstadoPago(datosActualizados.getEstadoPago());
+                    }
+
+                    return ResponseEntity.ok(pedidoRepositorio.save(pedido));
+                })
+                .orElse(ResponseEntity.notFound().build());
     }
 
     @PatchMapping("/{id}/estado-cocina")

@@ -15,7 +15,7 @@
     </div>
   </header>
 
-  <!-- Selector de vista por rol: Mozo, Cocina y Caja -->
+  <!-- Navegación por rol -->
   <nav class="role-tabs" aria-label="Vistas del sistema POS">
     <button
       type="button"
@@ -58,13 +58,41 @@
 
   <p class="status-banner" *ngIf="mensajeEstado">{{ mensajeEstado }}</p>
 
-  <!-- VISTA 1: MOZO -->
+  <!-- ESTADO DE LAS 10 MESAS (Visible para Mozo y Caja) -->
+  <section class="panel-card" *ngIf="vistaActiva === 'MOZO' || vistaActiva === 'CAJA'">
+    <h2>Estado de Mesas (1 al 10) — {{ vistaActiva === 'MOZO' ? 'Vista Mozo' : 'Vista Caja' }}</h2>
+    <div class="tables-grid">
+      <div
+        class="table-slot"
+        *ngFor="let m of mesas"
+        [class.selected]="mesaSeleccionada === m.numero"
+        [class.mesa-disponible]="m.estado === 'DISPONIBLE'"
+        [class.mesa-ocupada]="m.estado === 'OCUPADA'"
+        [class.mesa-reservada]="m.estado === 'RESERVADA'">
+        <div class="table-slot-head" (click)="seleccionarMesaDesdeMapa(m.numero)">
+          <strong>Mesa {{ m.numero }}</strong>
+          <span class="mesa-badge">{{ m.estado }}</span>
+        </div>
+        <select
+          class="mesa-select"
+          [ngModel]="m.estado"
+          (ngModelChange)="cambiarEstadoMesa(m.numero, $event)">
+          <option value="DISPONIBLE">DISPONIBLE</option>
+          <option value="OCUPADA">OCUPADA</option>
+          <option value="RESERVADA">RESERVADA</option>
+        </select>
+      </div>
+    </div>
+  </section>
+
+  <!-- VISTA MOZO: Registro de comanda con múltiples selecciones -->
   <section class="panel-card" *ngIf="vistaActiva === 'MOZO'">
     <h2>Registrador de Pedido y Medio de Pago (Perú)</h2>
-    <form (ngSubmit)="registrarComanda()" class="form-grid">
+
+    <div class="multi-dish-bar">
       <div class="field">
-        <label>Platón</label>
-        <select [(ngModel)]="platoSeleccionado" name="platoSeleccionado">
+        <label>Seleccionar Plato de la Carta</label>
+        <select [(ngModel)]="platoParaAgregar" name="platoParaAgregar">
           <option *ngFor="let plato of platos" [value]="plato.nombre">
             {{ plato.nombre }} — S/ {{ plato.precio | number:'1.2-2' }}
           </option>
@@ -73,12 +101,42 @@
 
       <div class="field">
         <label>Cantidad</label>
-        <input type="number" min="1" [(ngModel)]="cantidad" name="cantidad" />
+        <input type="number" min="1" [(ngModel)]="cantidadParaAgregar" name="cantidadParaAgregar" />
       </div>
 
+      <div class="field actions-end">
+        <button type="button" class="btn-secondary" (click)="agregarItemABorrador()">
+          + Añadir plato a comanda
+        </button>
+      </div>
+    </div>
+
+    <!-- Lista de platos seleccionados en la comanda actual -->
+    <div class="draft-box" *ngIf="borradorItems.length > 0">
+      <h3>Platos seleccionados en esta comanda:</h3>
+      <ul class="draft-list">
+        <li *ngFor="let item of borradorItems; let idx = index">
+          <span>
+            <strong>{{ item.cantidad }}x</strong> {{ item.platoNombre }}
+            (S/ {{ item.precioUnitario | number:'1.2-2' }} c/u) —
+            <strong>S/ {{ item.subtotal | number:'1.2-2' }}</strong>
+          </span>
+          <button type="button" class="btn-mini-danger" (click)="quitarItemBorrador(idx)">Quitar</button>
+        </li>
+      </ul>
+      <div class="draft-total">
+        Total estimado: <strong>S/ {{ totalBorrador | number:'1.2-2' }}</strong>
+      </div>
+    </div>
+
+    <form (ngSubmit)="registrarComanda()" class="form-grid">
       <div class="field">
-        <label>Nº de Mesa</label>
-        <input type="number" min="1" [(ngModel)]="mesa" name="mesa" />
+        <label>Nº de Mesa (1 - 10)</label>
+        <select [(ngModel)]="mesaSeleccionada" name="mesaSeleccionada">
+          <option *ngFor="let m of mesas" [value]="m.numero">
+            Mesa {{ m.numero }} ({{ m.estado }})
+          </option>
+        </select>
       </div>
 
       <div class="field">
@@ -96,7 +154,7 @@
       </div>
 
       <div class="field">
-        <label>Medio / Rojo / Detalle</label>
+        <label>Medio / Detalle</label>
         <select [(ngModel)]="medioPago" name="medioPago">
           <option value="Yape">Yape</option>
           <option value="Plin">Plin</option>
@@ -106,12 +164,76 @@
       </div>
 
       <div class="field actions-end">
-        <button type="submit" class="btn-primary">Comando de registro</button>
+        <button type="submit" class="btn-primary">Registrar Comanda</button>
       </div>
     </form>
   </section>
 
-  <!-- VISTA 2: COCINA -->
+  <!-- PANEL DE EDICIÓN DE COMANDA (Si el cliente modifica su pedido) -->
+  <section class="panel-card edit-card" *ngIf="pedidoEnEdicion">
+    <h2>Modificar Comanda — Mesa {{ editMesa }}</h2>
+
+    <div class="multi-dish-bar">
+      <div class="field">
+        <label>Agregar o sumar plato</label>
+        <select [(ngModel)]="editPlatoNombre" name="editPlatoNombre">
+          <option *ngFor="let plato of platos" [value]="plato.nombre">
+            {{ plato.nombre }} — S/ {{ plato.precio | number:'1.2-2' }}
+          </option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Cantidad</label>
+        <input type="number" min="1" [(ngModel)]="editCantidad" name="editCantidad" />
+      </div>
+      <div class="field actions-end">
+        <button type="button" class="btn-secondary" (click)="agregarItemAEdicion()">+ Agregar</button>
+      </div>
+    </div>
+
+    <ul class="draft-list">
+      <li *ngFor="let item of editItems; let idx = index">
+        <span>
+          <strong>{{ item.cantidad }}x</strong> {{ item.platoNombre }} — S/ {{ item.subtotal | number:'1.2-2' }}
+        </span>
+        <button
+          type="button"
+          class="btn-mini-danger"
+          (click)="quitarItemEdicion(idx)"
+          [disabled]="editItems.length <= 1">
+          Quitar
+        </button>
+      </li>
+    </ul>
+
+    <div class="form-grid">
+      <div class="field">
+        <label>Mesa</label>
+        <select [(ngModel)]="editMesa" name="editMesa">
+          <option *ngFor="let m of mesas" [value]="m.numero">Mesa {{ m.numero }}</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Cliente</label>
+        <input type="text" [(ngModel)]="editCliente" name="editCliente" />
+      </div>
+      <div class="field">
+        <label>Medio de Pago</label>
+        <select [(ngModel)]="editMedioPago" name="editMedioPago">
+          <option value="Yape">Yape</option>
+          <option value="Plin">Plin</option>
+          <option value="Soles (PEN)">Soles (PEN)</option>
+          <option value="POS Visa/Mastercard">POS Visa/Mastercard</option>
+        </select>
+      </div>
+      <div class="field actions-end edit-actions">
+        <button type="button" class="btn-success" (click)="guardarEdicionPedido()">Guardar cambios</button>
+        <button type="button" class="btn-secondary" (click)="cancelarEdicion()">Cancelar</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- VISTA COCINA -->
   <section class="panel-card" *ngIf="vistaActiva === 'COCINA'">
     <div class="section-head">
       <h2>Comandas en Cocina</h2>
@@ -122,25 +244,25 @@
       <article class="kitchen-card" *ngFor="let item of pedidos">
         <div class="kitchen-top">
           <strong>Mesa {{ item.mesa }} • {{ item.cliente || 'Cliente' }}</strong>
-          <span class="status-pill" [class]="item.estadoCocina?.toLowerCase()">
+          <span class="status-pill" [class]="item.estadoCocina ? item.estadoCocina.toLowerCase() : 'pendiente'">
             {{ item.estadoCocina || 'PENDIENTE' }}
           </span>
         </div>
-        <p class="kitchen-dish"><strong>{{ item.cantidad }}x</strong> {{ item.platoNombre }}</p>
+
+        <ul class="kitchen-items">
+          <li *ngFor="let sub of item.items">
+            <strong>{{ sub.cantidad }}x</strong> {{ sub.platoNombre }}
+          </li>
+        </ul>
+
         <small class="kitchen-time">Hora: {{ item.creadoEn || 'Ahora' }}</small>
 
         <div class="kitchen-actions">
-          <button
-            type="button"
-            class="btn-warn"
-            (click)="avanzarEstadoCocina(item, 'EN_PREPARACION')">
+          <button type="button" class="btn-warn" (click)="avanzarEstadoCocina(item, 'EN_PREPARACION')">
             Preparando
           </button>
-          <button
-            type="button"
-            class="btn-success"
-            (click)="avanzarEstadoCocina(item, 'LISTO')">
-            Listo para entregar
+          <button type="button" class="btn-success" (click)="avanzarEstadoCocina(item, 'LISTO')">
+            Listo
           </button>
         </div>
       </article>
@@ -151,7 +273,7 @@
     </ng-template>
   </section>
 
-  <!-- VISTA 3: CAJA Y CARTA -->
+  <!-- VISTA CAJA: Agregar plato a la carta -->
   <section class="panel-card" *ngIf="vistaActiva === 'CAJA'">
     <h2>Agregar Plato a la Carta</h2>
     <form (ngSubmit)="agregarPlatoCarta()" class="carta-grid">
@@ -189,6 +311,48 @@
     </form>
   </section>
 
+  <!-- BOLETA DE PAGO GENERADA EN CAJA -->
+  <section class="panel-card receipt-card" *ngIf="boletaActiva">
+    <div class="receipt-head">
+      <div>
+        <h2>BOLETA DE VENTA ELECTRÓNICA — SANTO SUPAY</h2>
+        <p>
+          N° Comprobante: <strong>{{ boletaActiva.numeroBoleta }}</strong> • Fecha: {{ boletaActiva.fechaEmision }}
+        </p>
+        <p>
+          Mesa: <strong>{{ boletaActiva.mesa }}</strong> • Cliente: <strong>{{ boletaActiva.cliente }}</strong> • Pago: {{ boletaActiva.medioPago }}
+        </p>
+      </div>
+      <div class="receipt-actions">
+        <button type="button" class="btn-mini" (click)="imprimirBoleta()">Imprimir Boleta</button>
+        <button type="button" class="btn-secondary" (click)="cerrarBoleta()">Cerrar</button>
+      </div>
+    </div>
+
+    <table class="receipt-table">
+      <thead>
+        <tr>
+          <th>Cant.</th>
+          <th>Descripción</th>
+          <th>P. Unit.</th>
+          <th>Subtotal</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let it of boletaActiva.items">
+          <td>{{ it.cantidad }}</td>
+          <td>{{ it.platoNombre }}</td>
+          <td>S/ {{ it.precioUnitario | number:'1.2-2' }}</td>
+          <td>S/ {{ it.subtotal | number:'1.2-2' }}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="receipt-total">
+      TOTAL A PAGAR: <strong>S/ {{ boletaActiva.total | number:'1.2-2' }}</strong>
+    </div>
+  </section>
+
   <!-- Tabla de Pedidos y Comprobantes -->
   <section class="panel-card">
     <h2>Pedidos y Comprobantes</h2>
@@ -210,20 +374,33 @@
           <tr *ngFor="let p of pedidos; let i = index">
             <td>{{ i + 1 }}</td>
             <td>Mesa {{ p.mesa }} — {{ p.cliente }}</td>
-            <td>{{ p.cantidad }}x {{ p.platoNombre }}</td>
-            <td>{{ p.medioPago }} ({{ p.categoriaPago }})</td>
+            <td>{{ p.platoNombre }}</td>
+            <td>{{ p.medioPago }}</td>
             <td>{{ p.estadoCocina || 'PENDIENTE' }}</td>
             <td>{{ p.estadoPago || 'PENDIENTE' }}</td>
             <td>S/ {{ p.total | number:'1.2-2' }}</td>
-            <td>
+            <td class="row-actions">
+              <button
+                type="button"
+                class="btn-secondary"
+                *ngIf="p.estadoPago !== 'PAGADO'"
+                (click)="iniciarEdicionPedido(p)">
+                Modificar
+              </button>
               <button
                 type="button"
                 class="btn-mini"
                 *ngIf="p.estadoPago !== 'PAGADO'"
-                (click)="marcarComoPagado(p)">
-                Cobrar
+                (click)="generarBoletaYCobrar(p)">
+                Emitir Boleta
               </button>
-              <span *ngIf="p.estadoPago === 'PAGADO'">Pagado</span>
+              <button
+                type="button"
+                class="btn-success"
+                *ngIf="p.estadoPago === 'PAGADO' && p.boleta"
+                (click)="boletaActiva = p.boleta">
+                Ver {{ p.boleta.numeroBoleta }}
+              </button>
             </td>
           </tr>
           <tr *ngIf="pedidos.length === 0">
