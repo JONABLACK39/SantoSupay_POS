@@ -1,143 +1,79 @@
 package com.santosupay.controlador;
 
+import com.santosupay.modelo.EstadoCocina;
 import com.santosupay.modelo.Pedido;
-import com.santosupay.modelo.Plato;
 import com.santosupay.repositorio.PedidoRepositorio;
-import com.santosupay.repositorio.PlatoRepositorio;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
-import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/pedidos")
 @CrossOrigin(origins = "*")
 public class PedidoControlador {
 
-  private final PedidoRepositorio pedidoRepo;
-  private final PlatoRepositorio platoRepo;
+    private final PedidoRepositorio pedidoRepositorio;
 
-  public PedidoControlador(PedidoRepositorio pedidoRepo, PlatoRepositorio platoRepo) {
-    this.pedidoRepo = pedidoRepo;
-    this.platoRepo = platoRepo;
-  }
-
-  @GetMapping
-  public List<Pedido> listar() {
-    return pedidoRepo.findAll();
-  }
-
-  @PostMapping
-  public ResponseEntity<Pedido> crear(
-      @RequestBody Pedido pedido,
-      @RequestParam(required = false) Long platoId
-  ) {
-    Plato plato = (platoId != null) ? platoRepo.findById(platoId).orElse(null) : null;
-
-    String nombrePlato = (pedido.getPlatoNombre() != null && !pedido.getPlatoNombre().isBlank())
-        ? pedido.getPlatoNombre().trim()
-        : (plato != null && plato.getNombre() != null ? plato.getNombre() : "Plato Ayacuchano");
-
-    int cant = (pedido.getCantidad() != null && pedido.getCantidad() > 0)
-        ? pedido.getCantidad()
-        : 1;
-
-    double precioUnitario = (plato != null && plato.getPrecio() != null)
-        ? plato.getPrecio()
-        : ((pedido.getTotal() != null && cant > 0) ? pedido.getTotal() / cant : 0.0);
-
-    pedido.setId(null);
-    pedido.setMesa(pedido.getMesa() != null ? pedido.getMesa() : 1);
-    pedido.setCliente(
-        (pedido.getCliente() != null && !pedido.getCliente().isBlank())
-            ? pedido.getCliente().trim()
-            : "Publico general"
-    );
-    pedido.setPlatoNombre(nombrePlato);
-    pedido.setCantidad(cant);
-    pedido.setTotal(precioUnitario * cant);
-
-    if (pedido.getEstado() == null || pedido.getEstado().isBlank()) {
-      pedido.setEstado("PENDIENTE");
-    }
-    if (pedido.getFechaCreacion() == null) {
-      pedido.setFechaCreacion(LocalDateTime.now());
+    public PedidoControlador(PedidoRepositorio pedidoRepositorio) {
+        this.pedidoRepositorio = pedidoRepositorio;
     }
 
-    return ResponseEntity.ok(pedidoRepo.save(pedido));
-  }
+    @GetMapping
+    public Page<Pedido> listarPedidos(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        Pageable pageable = PageRequest.of(page, size);
+        return pedidoRepositorio.findAllByOrderByIdDesc(pageable);
+    }
 
-  @PutMapping("/{id}")
-  public ResponseEntity<Pedido> actualizar(
-      @PathVariable Long id,
-      @RequestBody Pedido datos,
-      @RequestParam(required = false) Long platoId
-  ) {
-    return pedidoRepo.findById(id).map(pedido -> {
-      if (datos.getMesa() != null) {
-        pedido.setMesa(datos.getMesa());
-      }
-      if (datos.getCliente() != null && !datos.getCliente().isBlank()) {
-        pedido.setCliente(datos.getCliente().trim());
-      }
+    @GetMapping("/cocina")
+    public Page<Pedido> listarComandasCocina(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        Pageable pageable = PageRequest.of(page, size);
+        List<EstadoCocina> activos = Arrays.asList(
+                EstadoCocina.PENDIENTE,
+                EstadoCocina.EN_PREPARACION,
+                EstadoCocina.LISTO
+        );
+        return pedidoRepositorio.findByEstadoCocinaInOrderByIdAsc(activos, pageable);
+    }
 
-      Plato plato = (platoId != null) ? platoRepo.findById(platoId).orElse(null) : null;
-      if (plato != null && plato.getNombre() != null) {
-        pedido.setPlatoNombre(plato.getNombre());
-      } else if (datos.getPlatoNombre() != null && !datos.getPlatoNombre().isBlank()) {
-        pedido.setPlatoNombre(datos.getPlatoNombre().trim());
-      }
-
-      if (datos.getCantidad() != null && datos.getCantidad() > 0) {
-        pedido.setCantidad(datos.getCantidad());
-      }
-
-      if (datos.getEstado() != null && !datos.getEstado().isBlank()) {
-        pedido.setEstado(datos.getEstado().trim());
-      }
-
-      int cant = (pedido.getCantidad() != null && pedido.getCantidad() > 0)
-          ? pedido.getCantidad()
-          : 1;
-
-      double precioUnitario = 0.0;
-      if (plato != null && plato.getPrecio() != null) {
-        precioUnitario = plato.getPrecio();
-      } else if (pedido.getPlatoNombre() != null) {
-        Plato buscado = platoRepo.findAll().stream()
-            .filter(p -> p.getNombre() != null && p.getNombre().equalsIgnoreCase(pedido.getPlatoNombre()))
-            .findFirst()
-            .orElse(null);
-        if (buscado != null && buscado.getPrecio() != null) {
-          precioUnitario = buscado.getPrecio();
+    @PostMapping
+    public Pedido crearPedido(@RequestBody Pedido pedido) {
+        if (pedido.getEstadoCocina() == null) {
+            pedido.setEstadoCocina(EstadoCocina.PENDIENTE);
         }
-      }
-
-      if (precioUnitario > 0.0) {
-        pedido.setTotal(precioUnitario * cant);
-      } else if (datos.getTotal() != null) {
-        pedido.setTotal(datos.getTotal());
-      }
-
-      return ResponseEntity.ok(pedidoRepo.save(pedido));
-    }).orElse(ResponseEntity.notFound().build());
-  }
-
-  @PatchMapping("/{id}/estado")
-  public ResponseEntity<Pedido> cambiarEstado(@PathVariable Long id, @RequestParam String estado) {
-    return pedidoRepo.findById(id).map(pedido -> {
-      pedido.setEstado(estado);
-      return ResponseEntity.ok(pedidoRepo.save(pedido));
-    }).orElse(ResponseEntity.notFound().build());
-  }
-
-  @DeleteMapping("/{id}")
-  public ResponseEntity<Void> eliminar(@PathVariable Long id) {
-    if (!pedidoRepo.existsById(id)) {
-      return ResponseEntity.notFound().build();
+        return pedidoRepositorio.save(pedido);
     }
-    pedidoRepo.deleteById(id);
-    return ResponseEntity.noContent().build();
-  }
+
+    @PatchMapping("/{id}/estado-cocina")
+    public ResponseEntity<Pedido> actualizarEstadoCocina(
+            @PathVariable Long id,
+            @RequestBody Map<String, String> body
+    ) {
+        return pedidoRepositorio.findById(id)
+                .map(pedido -> {
+                    EstadoCocina nuevoEstado = EstadoCocina.valueOf(body.get("estadoCocina"));
+                    pedido.setEstadoCocina(nuevoEstado);
+                    return ResponseEntity.ok(pedidoRepositorio.save(pedido));
+                })
+                .orElse(ResponseEntity.notFound().build());
+    }
 }
